@@ -5,7 +5,7 @@ const axios = require("axios");
 const { createClient } = require("@supabase/supabase-js");
 
 const TELEGRAM_TOKEN = process.env.TELEGRAM_TOKEN;
-const ANTHROPIC_KEY  = process.env.ANTHROPIC_API_KEY;
+const GEMINI_KEY     = process.env.GEMINI_API_KEY;
 const SUPABASE_URL   = process.env.VITE_SUPABASE_URL;
 const SUPABASE_KEY   = process.env.VITE_SUPABASE_KEY;
 
@@ -156,19 +156,10 @@ async function handleCallback(query) {
   }
 }
 
-// ── Claude AI Foto-Analyse ──────────────────────────────
+// ── Google Gemini Foto-Analyse ──────────────────────────
 async function analyzePhoto(base64, plate, currentKm) {
-  const response = await axios.post(
-    "https://api.anthropic.com/v1/messages",
-    {
-      model: "claude-opus-4-5",
-      max_tokens: 500,
-      messages: [{
-        role: "user",
-        content: [
-          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: base64 } },
-          { type: "text", text: `Analysiere dieses Foto für Fahrzeug ${plate} (aktueller Km-Stand: ${currentKm}).
-Antworte NUR mit JSON:
+  const prompt = `Analysiere dieses Foto für Fahrzeug ${plate} (aktueller Km-Stand: ${currentKm}).
+Antworte NUR mit JSON (kein Text davor/danach):
 {
   "category": "fuel|repair_brake|repair_tire|repair_oil|repair_engine|repair_body|repair_other|insurance|tax|mileage",
   "categoryLabel": "Kraftstoff|Bremsen|Reifen|Ölwechsel|Motor|Karosserie|Reparatur|Versicherung|KFZ-Steuer|Kilometerstand",
@@ -179,14 +170,22 @@ Antworte NUR mit JSON:
   "workshop": "Werkstatt Name oder null",
   "confidence": "hoch|mittel|niedrig"
 }
-Nicht erkennbare Felder = null.` }
+Nicht erkennbare Felder = null.`;
+
+  const response = await axios.post(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${GEMINI_KEY}`,
+    {
+      contents: [{
+        parts: [
+          { inline_data: { mime_type: "image/jpeg", data: base64 } },
+          { text: prompt }
         ]
       }]
     },
-    { headers: { "x-api-key": ANTHROPIC_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" } }
+    { headers: { "content-type": "application/json" } }
   );
 
-  const text = response.data.content[0].text;
+  const text = response.data.candidates[0].content.parts[0].text;
   const match = text.match(/\{[\s\S]*\}/);
   return match ? JSON.parse(match[0]) : null;
 }
